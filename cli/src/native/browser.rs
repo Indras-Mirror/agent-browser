@@ -757,8 +757,11 @@ impl BrowserManager {
         Ok(result.as_str().unwrap_or("").to_string())
     }
 
-    pub async fn evaluate(&self, script: &str, _args: Option<Value>) -> Result<Value, String> {
-        let session_id = self.active_session_id()?.to_string();
+    pub async fn evaluate(&self, script: &str, session_id: Option<&str>) -> Result<Value, String> {
+        let session_id = match session_id {
+            Some(sid) => sid.to_string(),
+            None => self.active_session_id()?.to_string(),
+        };
 
         let result: EvaluateResult = self
             .client

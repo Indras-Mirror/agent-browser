@@ -34,7 +34,11 @@ impl ParseError {
     pub fn format(&self) -> String {
         match self {
             ParseError::UnknownCommand { command } => {
-                format!("Unknown command: {}", command)
+                let base = format!("Unknown command: {}", command);
+                match did_you_mean(command) {
+                    Some(suggestion) => format!("{} Did you mean: {}?", base, suggestion),
+                    None => base,
+                }
             }
             ParseError::UnknownSubcommand {
                 subcommand,
@@ -71,92 +75,65 @@ pub fn gen_id() -> String {
     )
 }
 
+/// All valid top-level command names. Single source of truth used by both
+/// `is_top_level_command` validation and the "did you mean?" suggestion system.
+pub fn all_command_names() -> &'static [&'static str] {
+    &[
+        "open", "goto", "navigate", "back", "forward", "reload", "read", "click", "dblclick",
+        "fill", "type", "hover", "focus", "check", "uncheck", "select", "drag", "upload",
+        "download", "press", "key", "keydown", "keyup", "keyboard", "scroll", "scrollintoview",
+        "scrollinto", "wait", "screenshot", "pdf", "snapshot", "eval", "execute", "close", "quit",
+        "exit", "inspect", "auth", "confirm", "deny", "connect", "stream", "get", "is", "find",
+        "mouse", "set", "network", "storage", "cookies", "tab", "window", "frame", "dialog",
+        "trace", "profiler", "record", "console", "errors", "highlight", "clipboard", "state",
+        "tap", "swipe", "device", "diff", "batch", "react", "vitals", "web-vitals", "pushstate",
+        "removeinitscript", "session", "mcp", "doctor", "install", "upgrade", "profiles", "skills",
+        "dashboard", "plugin", "plugins", "chat",
+    ]
+}
+
 pub fn is_top_level_command(value: &str) -> bool {
-    matches!(
-        value,
-        "open"
-            | "goto"
-            | "navigate"
-            | "back"
-            | "forward"
-            | "reload"
-            | "read"
-            | "click"
-            | "dblclick"
-            | "fill"
-            | "type"
-            | "hover"
-            | "focus"
-            | "check"
-            | "uncheck"
-            | "select"
-            | "drag"
-            | "upload"
-            | "download"
-            | "press"
-            | "key"
-            | "keydown"
-            | "keyup"
-            | "keyboard"
-            | "scroll"
-            | "scrollintoview"
-            | "scrollinto"
-            | "wait"
-            | "screenshot"
-            | "pdf"
-            | "snapshot"
-            | "eval"
-            | "close"
-            | "quit"
-            | "exit"
-            | "inspect"
-            | "auth"
-            | "confirm"
-            | "deny"
-            | "connect"
-            | "stream"
-            | "get"
-            | "is"
-            | "find"
-            | "mouse"
-            | "set"
-            | "network"
-            | "storage"
-            | "cookies"
-            | "tab"
-            | "window"
-            | "frame"
-            | "dialog"
-            | "trace"
-            | "profiler"
-            | "record"
-            | "console"
-            | "errors"
-            | "highlight"
-            | "clipboard"
-            | "state"
-            | "tap"
-            | "swipe"
-            | "device"
-            | "diff"
-            | "batch"
-            | "react"
-            | "vitals"
-            | "web-vitals"
-            | "pushstate"
-            | "removeinitscript"
-            | "session"
-            | "mcp"
-            | "doctor"
-            | "install"
-            | "upgrade"
-            | "profiles"
-            | "skills"
-            | "dashboard"
-            | "plugin"
-            | "plugins"
-            | "chat"
-    )
+    all_command_names().contains(&value)
+}
+
+/// Levenshtein edit distance between two strings (char-based, unicode-safe).
+fn levenshtein(a: &str, b: &str) -> usize {
+    let av: Vec<char> = a.chars().collect();
+    let bv: Vec<char> = b.chars().collect();
+    let (m, n) = (av.len(), bv.len());
+    if m == 0 {
+        return n;
+    }
+    if n == 0 {
+        return m;
+    }
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut cur = vec![0usize; n + 1];
+    for i in 1..=m {
+        cur[0] = i;
+        for j in 1..=n {
+            let cost = if av[i - 1] == bv[j - 1] { 0 } else { 1 };
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[n]
+}
+
+/// Suggest up to 3 close command names for an unknown command using edit
+/// distance. Returns `None` when nothing is within distance 2.
+fn did_you_mean(command: &str) -> Option<String> {
+    let mut scored: Vec<(usize, &str)> = all_command_names()
+        .iter()
+        .map(|c| (levenshtein(command, c), *c))
+        .filter(|(d, _)| *d <= 2)
+        .collect();
+    if scored.is_empty() {
+        return None;
+    }
+    scored.sort_by_key(|(d, _)| *d);
+    let suggestions: Vec<&str> = scored.iter().take(3).map(|(_, c)| *c).collect();
+    Some(suggestions.join(", "))
 }
 
 /// Parse a cookies file in one of three auto-detected formats:
@@ -891,15 +868,34 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
         }
 
         // === Eval ===
-        "eval" => {
+        "eval" | "execute" => {
+            // Check for flags: --frame <frameId>, -b/--base64 or --stdin
+            // Extract --frame <value> so it is not treated as part of the script.
+            let mut frame: Option<String> = None;
+            let mut filtered: Vec<&str> = Vec::with_capacity(rest.len());
+            let mut skip_next = false;
+            for (idx, tok) in rest.iter().enumerate() {
+                if skip_next {
+                    skip_next = false;
+                    continue;
+                }
+                if *tok == "--frame" {
+                    frame = rest.get(idx + 1).map(|s| s.to_string());
+                    skip_next = true;
+                    continue;
+                }
+                filtered.push(*tok);
+            }
+            let rest_filtered = &filtered;
+
             // Check for flags: -b/--base64 or --stdin
             let (is_base64, is_stdin, script_parts): (bool, bool, &[&str]) =
-                if rest.first() == Some(&"-b") || rest.first() == Some(&"--base64") {
-                    (true, false, &rest[1..])
-                } else if rest.first() == Some(&"--stdin") {
-                    (false, true, &rest[1..])
+                if rest_filtered.first() == Some(&"-b") || rest_filtered.first() == Some(&"--base64") {
+                    (true, false, &rest_filtered[1..])
+                } else if rest_filtered.first() == Some(&"--stdin") {
+                    (false, true, &rest_filtered[1..])
                 } else {
-                    (false, false, rest.as_slice())
+                    (false, false, rest_filtered.as_slice())
                 };
 
             let script = if is_stdin {
@@ -929,7 +925,11 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     raw_script
                 }
             };
-            Ok(json!({ "id": id, "action": "evaluate", "script": script }))
+            let mut eval_cmd = json!({ "id": id, "action": "evaluate", "script": script });
+            if let Some(f) = frame {
+                eval_cmd["frame"] = json!(f);
+            }
+            Ok(eval_cmd)
         }
 
         // === Close ===

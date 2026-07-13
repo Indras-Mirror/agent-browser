@@ -3380,7 +3380,17 @@ async fn handle_evaluate(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
         .and_then(|v| v.as_str())
         .ok_or("Missing 'script' parameter")?;
 
-    let result = mgr.evaluate(script, None).await?;
+    // Resolve the target frame session. An explicit --frame param (cmd "frame")
+    // takes precedence over the active frame set via the `frame` command.
+    let frame_session = if let Some(frame_id) = cmd.get("frame").and_then(|v| v.as_str()) {
+        state.iframe_sessions.get(frame_id).map(|s| s.as_str())
+    } else if let Some(frame_id) = state.active_frame_id.as_deref() {
+        state.iframe_sessions.get(frame_id).map(|s| s.as_str())
+    } else {
+        None
+    };
+
+    let result = mgr.evaluate(script, frame_session).await?;
     let url = mgr.get_url().await.unwrap_or_default();
     Ok(json!({ "result": result, "origin": url }))
 }

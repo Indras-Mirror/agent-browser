@@ -1,0 +1,12 @@
+{
+  "name": "agent-browser",
+  "version": "0.21.4",
+  "description": "Headless browser automation CLI for AI agents (v0.21.4). ALWAYS use --profile ~/.config/google-chrome/Default for authenticated sessions (Google, Facebook, etc.). Use agent-browser for web automation tasks like form filling, testing, scraping SPAs, and browser interactions. Commands: open, snapshot, find, fill, select, eval, click, type, wait, get, hover, screenshot, close. Run agent-browser --help for full list (50+ commands).",
+  "author": "Vercel Labs (ctate)",
+  "location": "user",
+  "type": "prompt",
+  "autoExecute": {
+    "enabled": false
+  },
+  "prompt": "SKILL.md"
+}

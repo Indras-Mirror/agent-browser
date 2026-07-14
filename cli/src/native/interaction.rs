@@ -441,19 +441,67 @@ pub async fn select_option(
     // Matching nothing must be an error, not a silent success: an agent that
     // selects a misspelled option otherwise sees "Done", and only discovers
     // the page state is wrong after more commands. List what was available.
-    let js = r#"function(vals) {
-            const options = Array.from(this.options);
-            let matched = 0;
-            for (const opt of options) {
-                opt.selected = vals.includes(opt.value) || vals.includes(opt.textContent.trim());
-                if (opt.selected) matched += 1;
+    //
+    // Supports both native <select> elements and custom ARIA comboboxes
+    // (role="combobox" with role="listbox"/role="option" children). Native
+    // selects use the fast `this.options` path; custom comboboxes click to
+    // open the dropdown, locate the listbox via aria-controls/aria-owns or
+    // DOM query, find a matching option by text content, and click it.
+    let js = r#"async function(vals) {
+            if (this.tagName && this.tagName.toUpperCase() === 'SELECT') {
+                // --- Native <select> path (unchanged behaviour) ---
+                const options = Array.from(this.options);
+                let matched = 0;
+                for (const opt of options) {
+                    opt.selected = vals.includes(opt.value) || vals.includes(opt.textContent.trim());
+                    if (opt.selected) matched += 1;
+                }
+                if (matched === 0) {
+                    const available = options.map(o => o.value + ' ("' + o.textContent.trim() + '")').join(', ');
+                    return { error: 'No option matched ' + JSON.stringify(vals) + '. Available options: ' + available };
+                }
+                this.dispatchEvent(new Event('change', { bubbles: true }));
+                return { matched };
+            }
+
+            // --- Custom combobox path (ARIA roles) ---
+            // Click to open the dropdown
+            this.click();
+            await new Promise(r => setTimeout(r, 200));
+
+            // Find the associated listbox: try aria-controls, aria-owns, or
+            // fall back to the first role="listbox" visible in the document.
+            var listboxId = this.getAttribute('aria-controls') || this.getAttribute('aria-owns');
+            var listbox = listboxId ? document.getElementById(listboxId) : null;
+            if (!listbox) {
+                listbox = document.querySelector('[role="listbox"]');
+            }
+            if (!listbox) {
+                return { error: 'Could not find a listbox for this element. Neither a native <select> nor an ARIA combobox with role="listbox" was found.' };
+            }
+
+            var options = Array.from(listbox.querySelectorAll('[role="option"]'));
+            if (options.length === 0) {
+                return { error: 'Listbox found but contains no role="option" elements.' };
+            }
+
+            var matched = 0;
+            for (var opt of options) {
+                var text = opt.textContent.trim();
+                var optVal = opt.getAttribute('data-value') || text;
+                if (vals.includes(text) || vals.includes(optVal)) {
+                    opt.click();
+                    matched += 1;
+                    break;  // custom comboboxes typically select one value at a time
+                }
             }
             if (matched === 0) {
-                const available = options.map(o => o.value + ' ("' + o.textContent.trim() + '")').join(', ');
+                var available = options.map(function(o) {
+                    return '"' + o.textContent.trim() + '"';
+                }).join(', ');
                 return { error: 'No option matched ' + JSON.stringify(vals) + '. Available options: ' + available };
             }
-            this.dispatchEvent(new Event('change', { bubbles: true }));
-            return { matched };
+            return { matched: matched };
         }"#
     .to_string();
 
@@ -468,7 +516,7 @@ pub async fn select_option(
                     object_id: None,
                 }]),
                 return_by_value: Some(true),
-                await_promise: Some(false),
+                await_promise: Some(true),
             },
             Some(&effective_session_id),
         )

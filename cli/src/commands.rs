@@ -121,17 +121,34 @@ fn levenshtein(a: &str, b: &str) -> usize {
 }
 
 /// Suggest up to 3 close command names for an unknown command using edit
-/// distance. Returns `None` when nothing is within distance 2.
+/// distance and substring matching. Uses a dynamic threshold: for short
+/// commands (<=5 chars) allows edit distance up to 3; for longer commands
+/// allows up to 2. Also suggests any command where either string is a
+/// substring of the other (catches e.g. "evalute" matching "eval").
 fn did_you_mean(command: &str) -> Option<String> {
+    let cmd_lower = command.to_lowercase();
     let mut scored: Vec<(usize, &str)> = all_command_names()
         .iter()
-        .map(|c| (levenshtein(command, c), *c))
-        .filter(|(d, _)| *d <= 2)
+        .filter_map(|c| {
+            let dist = levenshtein(command, c);
+            let threshold = if c.len() <= 5 { 3 } else { 2 };
+            // Accept by edit distance
+            if dist <= threshold {
+                return Some((dist, *c));
+            }
+            // Accept by substring match (either direction)
+            if cmd_lower.contains(c) || c.contains(&*cmd_lower) {
+                return Some((dist, *c));
+            }
+            None
+        })
         .collect();
     if scored.is_empty() {
         return None;
     }
     scored.sort_by_key(|(d, _)| *d);
+    // Deduplicate (a command could match on both criteria)
+    scored.dedup_by_key(|(_, c)| *c);
     let suggestions: Vec<&str> = scored.iter().take(3).map(|(_, c)| *c).collect();
     Some(suggestions.join(", "))
 }

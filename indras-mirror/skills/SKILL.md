@@ -1,10 +1,10 @@
 ---
 name: agent-browser
-description: Headless browser automation CLI for AI agents (v0.21.4). Use agent-browser for web automation, scraping, form filling, screenshots, and testing. Commands: open, snapshot, find, fill, select, eval, click, type, wait, get, hover, screenshot, close. Run `agent-browser --help` for full list (50+ commands).
+description: Headless browser automation CLI for AI agents (v0.31.1 Indra's Mirror fork). Use agent-browser for web automation, scraping, form filling, screenshots, and testing. Commands: open, snapshot, find, fill, select, eval/execute, click, type, wait, get, hover, screenshot, close. Run `agent-browser --help` for full list (50+ commands). Also available as MCP server via `agent-browser mcp --tools core`.
 allowed-tools: Bash(agent-browser:*)
 ---
 
-# agent-browser CLI - v0.21.4
+# agent-browser CLI - v0.31.1 (Indra's Mirror fork)
 
 Fast Rust CLI for AI browser automation. Token-efficient, deterministic, reliable.
 
@@ -143,16 +143,18 @@ agent-browser find label "Email" fill "user@example.com"
 agent-browser find placeholder "Search" type "query"
 ```
 
-### Select dropdown option (native <select> only)
+### Select dropdown option (native <select> AND custom ARIA comboboxes)
 ```bash
-agent-browser select @e5 "Victoria"    # by ref
+agent-browser select @e5 "Victoria"    # by ref — auto-detects native vs ARIA
 agent-browser select "select#state" "VIC"  # by CSS selector
 ```
+Smart select: automatically detects native `<select>` vs custom DIV-based comboboxes (Google, React, Angular). For custom comboboxes, clicks to open dropdown, finds matching `role="option"` in the listbox, and clicks it.
 
-### JS evaluation (NOT `execute` — that doesn't exist)
+### JS evaluation (`eval` or `execute` — both work)
 ```bash
 agent-browser eval "document.title"
-agent-browser eval "document.querySelector('#price').textContent"
+agent-browser execute "document.querySelector('#price').textContent"
+agent-browser eval --frame <frameId> "document.body.innerText"  # eval in iframe
 ```
 
 ### Wait for state changes (instead of sleep + snapshot)
@@ -171,7 +173,7 @@ agent-browser is visible @e5           # check element visibility
 ```
 
 ### Custom comboboxes (DIV-based, not native <select>)
-When `select` doesn't work (Google, React custom dropdowns):
+`select` now auto-detects ARIA comboboxes (click→find option→click). If that fails, manual fallback:
 ```bash
 agent-browser click @e13               # open dropdown
 agent-browser wait --text "Victoria"   # wait for option
@@ -437,6 +439,22 @@ agent-browser --proxy <url>      # Proxy server
 agent-browser --user-agent <ua>  # Custom UA
 agent-browser --download-path <p> # Download dir
 ```
+
+---
+
+## MCP Server Mode
+
+agent-browser includes a built-in MCP server for tool-based integration:
+
+```bash
+agent-browser mcp --tools core      # Minimal tool set (recommended)
+agent-browser mcp --tools all       # Full tool set
+agent-browser mcp --tools network   # Network-focused tools
+```
+
+**Tool profiles:** core, network, state, debug, tabs, react, all
+
+The MCP server is already configured in `~/.claude/settings.json` and `~/.quetza/settings.json`. When available, agents can use typed MCP tools (`agent_browser_*`) instead of raw bash commands.
 
 ---
 

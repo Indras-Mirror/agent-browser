@@ -1985,6 +1985,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
         "mousemove" => handle_mousemove(cmd, state).await,
         "mousedown" => handle_mousedown(cmd, state).await,
         "mouseup" => handle_mouseup(cmd, state).await,
+        "batch" => handle_batch(cmd, state).await,
         _ => Err(format!("Not yet implemented: {}", action)),
     };
 
@@ -3916,6 +3917,106 @@ async fn handle_select(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
     )
     .await?;
     Ok(json!({ "selected": values }))
+}
+
+async fn handle_batch(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let bail = cmd
+        .get("bail")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let commands = cmd
+        .get("commands")
+        .and_then(|v| v.as_array())
+        .ok_or("Missing or invalid 'commands' array")?;
+
+    let total = commands.len();
+    let mut results: Vec<Value> = Vec::with_capacity(total);
+
+    for (index, sub_cmd) in commands.iter().enumerate() {
+        // Each entry can be a pre-parsed JSON object (with "action" key) or a
+        // command-line string that needs splitting and parsing.
+        let parsed: Value = if sub_cmd.is_object() && sub_cmd.get("action").is_some() {
+            // Already a parsed command object — use it directly. Inject an id
+            // if missing so the response is well-formed.
+            let mut obj = sub_cmd.clone();
+            if obj.get("id").is_none() {
+                obj["id"] = json!(format!("batch_{}", index));
+            }
+            obj
+        } else if let Some(line) = sub_cmd.as_str() {
+            let args: Vec<String> = line.split_whitespace().map(String::from).collect();
+            if args.is_empty() {
+                results.push(json!({
+                    "index": index,
+                    "success": false,
+                    "error": "Empty command string"
+                }));
+                if bail {
+                    break;
+                }
+                continue;
+            }
+            let flags = crate::flags::Flags::default_batch();
+            match crate::commands::parse_command(&args, &flags) {
+                Ok(parsed_cmd) => parsed_cmd,
+                Err(e) => {
+                    results.push(json!({
+                        "index": index,
+                        "success": false,
+                        "error": e.format()
+                    }));
+                    if bail {
+                        break;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            results.push(json!({
+                "index": index,
+                "success": false,
+                "error": "Command must be a JSON object or a string"
+            }));
+            if bail {
+                break;
+            }
+            continue;
+        };
+
+        let resp = Box::pin(execute_command(&parsed, state)).await;
+        let success = resp
+            .get("success")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        if success {
+            results.push(json!({
+                "index": index,
+                "success": true,
+                "result": resp.get("data")
+            }));
+        } else {
+            let error = resp
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Unknown error");
+            results.push(json!({
+                "index": index,
+                "success": false,
+                "error": error
+            }));
+            if bail {
+                break;
+            }
+        }
+    }
+
+    let completed = results.len();
+    Ok(json!({
+        "results": results,
+        "total": total,
+        "completed": completed
+    }))
 }
 
 async fn handle_check(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {

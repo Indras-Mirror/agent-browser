@@ -1,8 +1,8 @@
 {
   "name": "agent-browser",
-  "version": "0.21.4",
-  "description": "Headless browser automation CLI for AI agents (v0.21.4). ALWAYS use --profile ~/.config/google-chrome/Default for authenticated sessions (Google, Facebook, etc.). Use agent-browser for web automation tasks like form filling, testing, scraping SPAs, and browser interactions. Commands: open, snapshot, find, fill, select, eval, click, type, wait, get, hover, screenshot, close. Run agent-browser --help for full list (50+ commands).",
-  "author": "Vercel Labs (ctate)",
+  "version": "0.31.1",
+  "description": "Headless browser automation CLI for AI agents (v0.31.1 Indra's Mirror fork). ALWAYS use --profile ~/.config/google-chrome/Default for authenticated sessions (Google, Facebook, etc.). Use agent-browser for web automation, form filling, testing, scraping SPAs, and browser interactions. Commands: open, snapshot, find, fill, select, eval/execute, click, type, wait, get, hover, screenshot, close. Also available as MCP server: agent-browser mcp --tools core. Run agent-browser --help for full list (50+ commands).",
+  "author": "Indra's Mirror (fork of Vercel Labs/ctate)",
   "location": "user",
   "type": "prompt",
   "autoExecute": {

@@ -392,6 +392,82 @@ pub struct Flags {
     pub cli_restore: bool,
 }
 
+impl Flags {
+    /// Minimal default flags for parsing sub-commands inside a `batch`.
+    /// No CLI-specific overrides — just the bare defaults so
+    /// `parse_command` can function without a real CLI invocation.
+    pub fn default_batch() -> Self {
+        Self {
+            json: false,
+            headed: false,
+            debug: false,
+            session: "default".to_string(),
+            restore: None,
+            restore_save: None,
+            restore_check_url: None,
+            restore_check_text: None,
+            restore_check_fn: None,
+            namespace: None,
+            restore_uses_session: false,
+            headers: None,
+            executable_path: None,
+            cdp: None,
+            extensions: Vec::new(),
+            init_scripts: Vec::new(),
+            enable: Vec::new(),
+            profile: None,
+            state: None,
+            proxy: None,
+            proxy_bypass: None,
+            args: None,
+            user_agent: None,
+            provider: None,
+            ignore_https_errors: false,
+            allow_file_access: false,
+            hide_scrollbars: false,
+            device: None,
+            auto_connect: false,
+            session_name: None,
+            annotate: false,
+            color_scheme: None,
+            download_path: None,
+            content_boundaries: false,
+            max_output: None,
+            allowed_domains: None,
+            action_policy: None,
+            confirm_actions: None,
+            confirm_interactive: false,
+            engine: None,
+            screenshot_dir: None,
+            screenshot_quality: None,
+            screenshot_format: None,
+            idle_timeout: None,
+            default_timeout: None,
+            no_auto_dialog: false,
+            model: None,
+            plugins: Vec::new(),
+            verbose: false,
+            quiet: false,
+            cli_executable_path: false,
+            cli_extensions: false,
+            cli_init_scripts: false,
+            cli_enable: false,
+            cli_profile: false,
+            cli_state: false,
+            cli_args: false,
+            cli_user_agent: false,
+            cli_proxy: false,
+            cli_proxy_bypass: false,
+            cli_allow_file_access: false,
+            cli_hide_scrollbars: false,
+            cli_annotate: false,
+            cli_download_path: false,
+            cli_headed: false,
+            cli_restore: false,
+        }
+    }
+}
+
 pub fn parse_flags(args: &[String]) -> Flags {
     let config = load_config(args).unwrap_or_else(|e| {
         eprintln!("{} {}", color::warning_indicator(), e);
